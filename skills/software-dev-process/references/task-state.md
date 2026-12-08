@@ -88,6 +88,10 @@ python <state-script> start --task-dir docs/[任务目录] --phase implement
 python <state-script> start --task-dir docs/[任务目录] --phase test
 python <state-script> start --task-dir docs/[任务目录] --phase debug --debug-mode diagnose|fix
 
+# 发现缺陷时回退；无需把失败阶段伪装为已完成
+python <state-script> rollback --task-dir docs/[任务目录] --phase implement --note "测试发现实现缺陷，返回施工修复"
+python <state-script> rollback --task-dir docs/[任务目录] --phase design-2 --note "施工或测试发现重大设计缺陷"
+
 # Implement：完成状态必须附实际验证证据
 python <state-script> task --task-dir docs/[任务目录] --id T-01 --status in_progress --next-task T-01
 python <state-script> task --task-dir docs/[任务目录] --id T-01 --status completed --evidence "python -m unittest ..." --clear-next
@@ -98,6 +102,8 @@ python <state-script> test --task-dir docs/[任务目录] --result conditional -
 ```
 
 测试失败写入阻塞并拒绝关闭。不能用 `update` 伪造 `completed`、`awaiting_close`、`closed`，也不能改写已关闭任务。
+
+`rollback` 仅允许标准流程的 `implement → design-2`、`test → implement` 和 `test → design-2`，必须记录原因；Debug 必须先返回原阶段，Close 和已关闭任务不能用此命令回退。旧状态与证据归档到 `onlyAI/rollback-[revision].json`，状态日志记录路径。回退将目标文档恢复为草稿并强制重新评审，施工任务全部恢复为 `planned` 并清空当前验证证据；原文档和归档保留历史事实。只移除“测试未通过”这一阶段阻塞，其他阻塞和未确认项继续保留，需逐项解决。已执行过测试的任务恢复为 `running` 并清除旧通过证据与风险接受状态，重新施工后必须进入 Test 重新验证，不能按“未执行测试”关闭。尚未执行测试的任务保留 `not_started`；旧关闭确认和收口结果全部失效。
 
 ## Close 转换
 

@@ -9,12 +9,99 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 # Grok SessionStart:
-# - stdin JSON may include sessionId / cwd / workspaceRoot / model (camelCase or snake_case)
-# - env is more reliable: GROK_SESSION_ID, GROK_WORKSPACE_ROOT, GROK_HOOK_EVENT
-# - official docs: passive SessionStart ignores stdout for context injection
-# - still emit Claude-compatible hookSpecificOutput for compat layers
-# - write a small context file so AI registration can read a trusted session id
-# - do NOT write ai-register.db here; registration stays AI-driven after identity is known
+# - Prefer env: GROK_SESSION_ID / GROK_WORKSPACE_ROOT / GROK_HOOK_EVENT
+# - Fill gaps from stdin JSON: sessionId / session_id, cwd / workspaceRoot
+# - Official docs: passive SessionStart may ignore stdout; write context files for AI
+# - Do NOT write ai-register DB here (AI-driven registration after identity is known)
+# - Reject placeholder session ids; fallback to ~/.grok/active_sessions.json by cwd
+
+function Test-IsPlaceholderSessionId {
+    param([string]$Id)
+    if ([string]::IsNullOrWhiteSpace($Id)) { return $true }
+    $t = $Id.Trim().ToLowerInvariant()
+    if ($t -eq "test-grok-hook-session") { return $true }
+    if ($t -eq "test") { return $true }
+    if ($t -eq "unknown") { return $true }
+    if ($t -eq "none") { return $true }
+    if ($t -eq "null") { return $true }
+    if ($t -eq "(not provided by hook env/stdin)") { return $true }
+    return $false
+}
+
+function Get-SessionIdFromActiveSessions {
+    param([string]$PreferredCwd)
+
+    $grokHome = if (-not [string]::IsNullOrWhiteSpace($env:GROK_HOME)) {
+        $env:GROK_HOME
+    }
+    else {
+        Join-Path $HOME ".grok"
+    }
+    $path = Join-Path $grokHome "active_sessions.json"
+    if (-not (Test-Path -LiteralPath $path)) {
+        return ""
+    }
+
+    try {
+        $raw = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+        $list = $raw | ConvertFrom-Json
+        if ($null -eq $list) { return "" }
+
+        $items = @($list)
+        if ($items.Count -eq 0) { return "" }
+
+        $normPreferred = ""
+        if (-not [string]::IsNullOrWhiteSpace($PreferredCwd)) {
+            try {
+                $normPreferred = [System.IO.Path]::GetFullPath($PreferredCwd).TrimEnd('\', '/').ToLowerInvariant()
+            }
+            catch {
+                $normPreferred = $PreferredCwd.TrimEnd('\', '/').ToLowerInvariant()
+            }
+        }
+
+        $matched = @()
+        $all = @()
+        foreach ($item in $items) {
+            $sid = ""
+            if ($item.session_id) { $sid = [string]$item.session_id }
+            elseif ($item.sessionId) { $sid = [string]$item.sessionId }
+            if (Test-IsPlaceholderSessionId $sid) { continue }
+
+            $itemCwd = ""
+            if ($item.cwd) { $itemCwd = [string]$item.cwd }
+            $normItemCwd = ""
+            if (-not [string]::IsNullOrWhiteSpace($itemCwd)) {
+                try {
+                    $normItemCwd = [System.IO.Path]::GetFullPath($itemCwd).TrimEnd('\', '/').ToLowerInvariant()
+                }
+                catch {
+                    $normItemCwd = $itemCwd.TrimEnd('\', '/').ToLowerInvariant()
+                }
+            }
+
+            $opened = [string]$item.opened_at
+            $entry = [pscustomobject]@{
+                session_id = $sid
+                cwd        = $normItemCwd
+                opened_at  = $opened
+            }
+            $all += $entry
+            if ($normPreferred -and $normItemCwd -eq $normPreferred) {
+                $matched += $entry
+            }
+        }
+
+        $pool = if ($matched.Count -gt 0) { $matched } else { $all }
+        if ($pool.Count -eq 0) { return "" }
+
+        $best = $pool | Sort-Object -Property opened_at -Descending | Select-Object -First 1
+        return [string]$best.session_id
+    }
+    catch {
+        return ""
+    }
+}
 
 $raw = $InputJson
 if ([string]::IsNullOrWhiteSpace($raw)) {
@@ -47,7 +134,7 @@ if (-not [string]::IsNullOrWhiteSpace($env:GROK_HOOK_EVENT)) {
 if (-not [string]::IsNullOrWhiteSpace($raw)) {
     try {
         $payload = $raw | ConvertFrom-Json
-        # Prefer runner-injected env; fill gaps from stdin JSON only.
+        # Prefer runner-injected env; fill gaps from stdin JSON only when env empty.
         if ([string]::IsNullOrWhiteSpace($sessionId)) {
             if ($payload.sessionId) { $sessionId = [string]$payload.sessionId }
             elseif ($payload.session_id) { $sessionId = [string]$payload.session_id }
@@ -83,6 +170,25 @@ if ([string]::IsNullOrWhiteSpace($source)) {
     $source = "SessionStart"
 }
 
+# Reject known placeholders (e.g. test harness leftover)
+if (Test-IsPlaceholderSessionId $sessionId) {
+    $sessionId = ""
+}
+
+# Fallback: active_sessions.json for this cwd (real UUID like 019f....)
+if ([string]::IsNullOrWhiteSpace($sessionId)) {
+    $fallback = Get-SessionIdFromActiveSessions -PreferredCwd $cwd
+    if (-not [string]::IsNullOrWhiteSpace($fallback)) {
+        $sessionId = $fallback
+        if ([string]::IsNullOrWhiteSpace($source) -or $source -eq "SessionStart") {
+            $source = "active_sessions.json"
+        }
+        else {
+            $source = "$source+active_sessions"
+        }
+    }
+}
+
 $contextLines = @(
     "SDLC Grok SessionStart hook is active.",
     "When using software-dev-process, maintain AI registration via scripts/ai_register_core.py (PostgreSQL/MySQL config first, project SQLite fallback). Never guess a missing session id from transcript timestamps.",
@@ -107,6 +213,7 @@ if (-not [string]::IsNullOrWhiteSpace($source)) {
 }
 
 $contextLines += "If session id is not visible in conversation context, read .grok/sdlc-session-context.txt or ~/.grok/sdlc-session-context.txt before registering."
+$contextLines += "Do not force --db to SQLite when docs/ai-register.json configures PostgreSQL/MySQL."
 
 $contextText = ($contextLines -join [Environment]::NewLine)
 

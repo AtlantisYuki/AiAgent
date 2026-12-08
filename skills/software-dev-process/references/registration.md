@@ -57,7 +57,7 @@
 
 可信 sessionId 来源（同级，任取其一即可登记）：
 
-1. **SessionStart hook 注入**：对话上下文或 hook 输出中的 session id（含环境变量如 `GROK_SESSION_ID`）。
+1. **SessionStart hook 注入**：对话上下文或 hook 输出中的 session id（含宿主提供的环境变量，如 `GROK_SESSION_ID`、`ANTIGRAVITY_CONVERSATION_ID`）。
 2. **协议约定的上下文文件**：hook 写出的身份文件中的 session id，例如工作区 `.grok/sdlc-session-context.txt` 或 `~/.grok/sdlc-session-context.txt`。
 
 约束：
@@ -70,8 +70,9 @@
 ## Hook 安装
 
 - Codex：`scripts/install_codex_hook.ps1` → `~/.codex/hooks.json` + `hooks/sdlc_codex_session_start.ps1`
-- Claude Code：将 `scripts/hooks/cc_session_start.ps1` 按 Claude settings 的 SessionStart 配置接入
+- Claude Code：`scripts/install_claude_hook.ps1` → `~/.claude/settings.json` + `hooks/sdlc_cc_session_start.ps1`
 - Grok：`scripts/install_grok_hook.ps1` → `~/.grok/hooks/sdlc-session-start.json` + `hooks/sdlc_grok_session_start.ps1`
+- Antigravity：`scripts/install_agy_hook.ps1` → `~/.gemini/config/hooks.json` + `hooks/sdlc_agy_session_start.ps1`（stdin 接收 `conversationId`，以 `injectSteps.systemMessage` 注入上下文；未安装 hook 时也可使用宿主注入的 `ANTIGRAVITY_CONVERSATION_ID`）
 
 Grok 的 SessionStart 在原生文档中为被动 hook（stdout 不一定注入对话）。安装后的 Grok hook 会：
 
@@ -89,7 +90,7 @@ python <skill>/scripts/ai_register_core.py upsert \
   --cwd <repo-or-session-cwd> --branch <branch>
 ```
 
-Claude Code 将 `--tool` 改为 `Claude Code`；Grok 将 `--tool` 改为 `Grok`。重复 upsert 使用非空值更新身份，不用空值擦除已有记录。
+Claude Code 将 `--tool` 改为 `Claude Code`；Grok 将 `--tool` 改为 `Grok`；Antigravity 将 `--tool` 改为 `Antigravity`（自动生成 `agy --resume <sessionId>`）。重复 upsert 使用非空值更新身份，不用空值擦除已有记录。
 
 ## 回填进度
 
@@ -122,3 +123,5 @@ python <skill>/scripts/ai_register_core.py query --keyword "[任务、分支或�
 ```
 
 `sdlc-history` 只查询当前实际可用后端，不创建设计、施工或测试文档。输出 session、目录、工具、模型、分支、已完成任务、进度和续接命令；无结果时明确说明后端和匹配条件。
+
+`query` 的后端选择、实际查询与远程失败降级均不调用初始化或迁移：不建库、建表、补列或回填数据。SQLite 使用只读连接，库或登记表不存在时返回无结果；远程登记表不存在也返回无结果。旧列缺失时仅在查询结果中补空值，并用 `feature` 兼容缺失或为空的 `completed_tasks`。初始化、迁移和回填只在登记写入命令中执行。

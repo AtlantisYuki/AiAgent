@@ -4,7 +4,7 @@
 
 ## Implement：施工压测与实现
 
-1. 校验 `001-设计文档.md` 已完成详细设计层级且机器状态无未确认项、无阻塞；运行 `start --phase implement`。
+1. 首次进入时校验 `001-设计文档.md` 已完成详细设计层级且机器状态无未确认项、无阻塞，运行 `start --phase implement`。若已经通过 `rollback --phase implement --note [原因]` 返回本阶段，读取归档和缺陷记录，在原施工文档中继续修订并重新评审，不重复运行 `start`。
 2. 使用 `assets/施工文档模板.md` 生成 `002-施工文档.md`，在同一文档中维护任务规划、Grill 决策、执行记录、文件/SQL 改动、偏差和验证结果。
 3. **无论是否显式存在待确认项，都必须对施工文档执行 Grill-with-docs 压测。** 至少检查：
    - 文件范围与上下游影响；
@@ -32,7 +32,7 @@
 3. 根据需求风险覆盖适用的正常、边界、非法输入、权限、并发、迁移和回滚场景；不为不适用维度制造空用例。
 4. 执行可用的单元、集成、端到端、静态检查和构建命令。将可读结果写入测试文档，原始过程证据写入 `onlyAI/testing.md` 与 `onlyAI/verification.md`。
 5. 在 `onlyAI/review-report.md` 检查改动边界、回归风险、遗漏测试和文档一致性。
-6. 测试发现重大设计缺陷时回退到 Design-2；普通实现缺陷回到 Implement，在同一施工文档中追加修复执行和文件改动，再重新验证。
+6. 测试发现重大设计缺陷时运行 `rollback --phase design-2 --note [原因]` 回退到 Design-2；普通实现缺陷运行 `rollback --phase implement --note [原因]` 回到 Implement，在同一施工文档中追加修复执行和文件改动，重新评审、完成施工后再进入 Test 验证。施工期间发现重大设计缺陷也使用 `rollback --phase design-2`。回退归档旧状态，并使下游完成状态和验证证据失效，具体规则见 `task-state.md`。
 7. 完成测试文档结论后，使用 `test --result passed --evidence [证据]` 写入通过结论并把文档状态同步为“已完成”；有条件通过还必须使用 `--risk-accepted` 并记录用户接受的遗留风险。状态投影为 `test / 待关闭 / 95%`；失败结论把文档恢复为评审中、写入阻塞并拒绝关闭。
 8. Test 不写入 `done / 100%`。分阶段模式提示用户进入 `sdlc-close`；Solo 自动执行 Close。
 

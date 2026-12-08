@@ -11,7 +11,12 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 # Claude Code passes session_id, transcript_path, cwd, source, and model as JSON on stdin.
 $raw = $InputJson
 if ([string]::IsNullOrWhiteSpace($raw)) {
-    $raw = [Console]::In.ReadToEnd()
+    try {
+        $raw = [Console]::In.ReadToEnd()
+    }
+    catch {
+        $raw = ""
+    }
 }
 
 $sessionId = ""
@@ -35,11 +40,14 @@ if (-not [string]::IsNullOrWhiteSpace($raw)) {
 $contextLines = @(
     "SDLC Claude Code SessionStart hook is active.",
     "When using software-dev-process, maintain AI registration via scripts/ai_register_core.py (PostgreSQL/MySQL config first, project SQLite fallback). Never guess a missing session id from transcript timestamps.",
-    "Current working directory: $cwd"
+    "Current working directory: $cwd",
+    "Tool: Claude Code"
 )
 
 if (-not [string]::IsNullOrWhiteSpace($sessionId)) {
     $contextLines += "Current Claude Code session id: $sessionId"
+    $contextLines += "Resume shell: claude -r $sessionId"
+    $contextLines += "Resume CLI: /resume $sessionId"
 }
 else {
     $contextLines += "Current Claude Code session id is unavailable; skip AI registration rather than guessing."
@@ -61,3 +69,4 @@ $response = @{
 }
 
 [Console]::WriteLine(($response | ConvertTo-Json -Depth 4 -Compress))
+exit 0

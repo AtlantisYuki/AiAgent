@@ -1349,6 +1349,58 @@ class TaskStateStore:
                 state["test"]["state"] = "running"
             return self._commit(state, "start", note or f"进入 {phase} 阶段")
 
+    def rollback_phase(self, phase: str, *, note: str) -> dict[str, Any]:
+        """回退标准流程，归档旧证据并重新打开下游门禁。"""
+        if not note.strip():
+            raise TaskStateError("回退必须通过 --note 记录原因")
+        with self.lock():
+            state = self.load()
+            self._require_migration_reviewed(state)
+            current = state["phase"]
+            allowed = {
+                ("implement", "design-2"),
+                ("test", "design-2"),
+                ("test", "implement"),
+            }
+            if state["workflow"] != "standard" or (current, phase) not in allowed:
+                raise TaskStateError(f"不允许从 {current} 回退到 {phase}")
+            previous = json.loads(json.dumps(state))
+            state["phase"] = phase
+            state["document_state"] = "draft"
+            state["progress"] = PHASE_PROGRESS[phase]
+            state["blockers"] = [
+                item for item in state["blockers"] if item != "测试未通过"
+            ]
+            state["state"] = (
+                "blocked"
+                if state["blockers"]
+                else "awaiting_confirmation" if state["open_items"] else "in_progress"
+            )
+            state["phase_evidence"] = []
+            state["review"] = new_review(required=True)
+            for task in state["execution"]["tasks"].values():
+                task.update(status="planned", evidence=[], updated_at=now_iso())
+            state["execution"]["completed_task_ids"] = []
+            state["execution"]["next_task_id"] = None
+            # 已经执行过测试的任务必须重新测试，不能变成“从未测试”例外关闭。
+            state["test"] = {
+                "state": (
+                    "not_started"
+                    if previous["test"]["state"] == "not_started"
+                    else "running"
+                ),
+                "evidence": [],
+                "risk_accepted": False,
+            }
+            state["close"] = new_close_state()
+            archive = self.task_dir / "onlyAI" / f"rollback-{previous['revision']}.json"
+            atomic_write_json(archive, previous)
+            return self._commit(
+                state,
+                "rollback",
+                f"{current} → {phase}：{note.strip()}；旧状态与证据：onlyAI/{archive.name}",
+            )
+
     def complete_phase(self, *, note: str | None = None) -> dict[str, Any]:
         with self.lock():
             state = self.load()
@@ -2142,6 +2194,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     start.add_argument("--note")
 
+    rollback = sub.add_parser("rollback", help="回退到施工或详细设计并使下游证据失效")
+    task_dir_argument(rollback)
+    rollback.add_argument("--phase", required=True, choices=["design-2", "implement"])
+    rollback.add_argument("--note", required=True, help="回退原因")
+
     review = sub.add_parser("review", help="记录当前阶段 Grill/评审状态和证据")
     task_dir_argument(review)
     review.add_argument(
@@ -2287,6 +2344,8 @@ def main(argv: list[str] | None = None) -> int:
                 debug_mode=args.debug_mode,
                 note=args.note,
             )
+        elif args.command == "rollback":
+            state = store.rollback_phase(args.phase, note=args.note)
         elif args.command == "review":
             state = store.record_review(
                 args.status,

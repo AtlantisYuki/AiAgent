@@ -67,6 +67,7 @@ Debug/脚本主文档：草稿 → 评审中 → 已定稿   # draft → reviewi
 ## 共同实施约束
 
 - 严格遵守已定稿施工文档的允许文件清单；需要越界时先更新并重新评审施工文档。
+- 仅当任务属于高风险（Rigorous：权限安全、生产数据、数据库迁移、公共接口、不可逆操作、核心账务/费率口径或复杂架构重构）且当前宿主规则定义了阶段模型分工时，在进入 `design-1` 前提示用户可切换至强推理模型，在 `design-2` 定稿准备进入 `implement` 前提示可切回主力执行模型；常规任务不提示，也不得以此阻断推进。
 - `002-施工文档.md` 内的执行记录和文件改动章节是面向人的交付内容；`onlyAI/` 是面向 AI 的上下文、原始操作和验证证据，不能相互替代。
 - 注释遵循仓库既有语言和风格，只为非显然意图、复杂业务与边界条件补充说明，不强制给所有改动添加中文注释。
 - 数据库脚本统一放入 `docs/[需求目录]/sql/`。
@@ -115,7 +116,10 @@ docs/[需求目录]/
 - `scripts/task_state_core.py`
 - `scripts/ai_register_core.py`
 - `scripts/install_codex_hook.ps1`
+- `scripts/install_claude_hook.ps1`
 - `scripts/install_grok_hook.ps1`
+- `scripts/install_agy_hook.ps1`
 - `scripts/hooks/codex_session_start.ps1`
 - `scripts/hooks/cc_session_start.ps1`
 - `scripts/hooks/grok_session_start.ps1`
+- `scripts/hooks/agy_session_start.ps1`

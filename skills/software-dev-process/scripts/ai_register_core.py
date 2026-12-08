@@ -17,6 +17,7 @@ import sqlite3
 import subprocess
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 
@@ -110,6 +111,8 @@ def build_resume(tool: str | None, session_id: str) -> tuple[str | None, str | N
         return (f"claude -r {session_id}", f"/resume {session_id}")
     if "grok" in lowered:
         return (f"grok --resume {session_id}", "/resume")
+    if "antigravity" in lowered or lowered == "agy" or lowered.startswith("agy "):
+        return (f"agy --resume {session_id}", "/resume")
     return (None, None)
 
 
@@ -151,6 +154,32 @@ def _row_dicts(cursor: Any) -> list[dict[str, Any]]:
     description = cursor.description or []
     names = [getattr(item, "name", item[0]) for item in description]
     return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+
+def _history_select(
+    columns: set[str], placeholder: str, task_dir: str | None, keyword: str | None
+) -> tuple[str, tuple[str, ...]]:
+    """在查询投影中兼容旧列，不通过迁移或回填修改历史库。"""
+    projection = []
+    for column in ALL_COLUMNS:
+        value = column if column in columns else "NULL"
+        if column == "completed_tasks" and "feature" in columns:
+            value = f"COALESCE(NULLIF({value}, ''), feature)"
+        projection.append(f"{value} AS {column}")
+    sql = f"SELECT * FROM (SELECT {', '.join(projection)} FROM {TABLE_NAME}) AS history"
+    parameters: tuple[str, ...] = ()
+    if task_dir:
+        sql += f" WHERE LOWER(task_dir)=LOWER({placeholder})"
+        parameters = (normalize_task_dir(task_dir),)
+    elif keyword:
+        fields = (
+            "task_dir", "completed_tasks", "feature", "cwd", "branch", "source", "session_id"
+        )
+        sql += " WHERE " + " OR ".join(
+            f"LOWER(COALESCE({field}, '')) LIKE {placeholder}" for field in fields
+        )
+        parameters = (f"%{keyword.lower()}%",) * len(fields)
+    return sql + " ORDER BY updated_at DESC", parameters
 
 
 class SQLiteRegistry:
@@ -321,30 +350,20 @@ class SQLiteRegistry:
     ) -> list[dict[str, Any]]:
         if not os.path.exists(self.db_path):
             return []
-        self.ensure()
-        conn = self._connect()
+        conn = sqlite3.connect(
+            Path(self.db_path).as_uri() + "?mode=ro", uri=True, timeout=10
+        )
+        conn.row_factory = sqlite3.Row
         try:
-            if task_dir:
-                cursor = conn.execute(
-                    f"SELECT * FROM {TABLE_NAME} "
-                    "WHERE task_dir=? COLLATE NOCASE ORDER BY updated_at DESC",
-                    (normalize_task_dir(task_dir),),
-                )
-            elif keyword:
-                like = f"%{keyword}%"
-                cursor = conn.execute(
-                    f"""
-                    SELECT * FROM {TABLE_NAME}
-                    WHERE task_dir LIKE ? OR completed_tasks LIKE ? OR feature LIKE ?
-                       OR cwd LIKE ? OR branch LIKE ? OR source LIKE ? OR session_id LIKE ?
-                    ORDER BY updated_at DESC
-                    """,
-                    (like, like, like, like, like, like, like),
-                )
-            else:
-                cursor = conn.execute(
-                    f"SELECT * FROM {TABLE_NAME} ORDER BY updated_at DESC"
-                )
+            exists = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                (TABLE_NAME,),
+            ).fetchone()
+            if not exists:
+                return []
+            columns = {row[1] for row in conn.execute(f"PRAGMA table_info({TABLE_NAME})")}
+            sql, parameters = _history_select(columns, "?", task_dir, keyword)
+            cursor = conn.execute(sql, parameters)
             return [dict(row) for row in cursor.fetchall()]
         finally:
             conn.close()
@@ -624,34 +643,20 @@ class RemoteRegistry:
         task_dir: str | None = None,
         keyword: str | None = None,
     ) -> list[dict[str, Any]]:
-        self.ensure()
         conn = self._connect()
         cursor = conn.cursor()
         try:
-            if task_dir:
-                cursor.execute(
-                    f"SELECT * FROM {TABLE_NAME} "
-                    "WHERE LOWER(task_dir)=LOWER(%s) ORDER BY updated_at DESC",
-                    (normalize_task_dir(task_dir),),
-                )
-            elif keyword:
-                like = f"%{keyword.lower()}%"
-                cursor.execute(
-                    f"""
-                    SELECT * FROM {TABLE_NAME}
-                    WHERE LOWER(COALESCE(task_dir,'')) LIKE %s
-                       OR LOWER(COALESCE(completed_tasks,'')) LIKE %s
-                       OR LOWER(COALESCE(feature,'')) LIKE %s
-                       OR LOWER(COALESCE(cwd,'')) LIKE %s
-                       OR LOWER(COALESCE(branch,'')) LIKE %s
-                       OR LOWER(COALESCE(source,'')) LIKE %s
-                       OR LOWER(COALESCE(session_id,'')) LIKE %s
-                    ORDER BY updated_at DESC
-                    """,
-                    (like, like, like, like, like, like, like),
-                )
-            else:
-                cursor.execute(f"SELECT * FROM {TABLE_NAME} ORDER BY updated_at DESC")
+            schema = "current_schema()" if self.name == "postgresql" else "DATABASE()"
+            cursor.execute(
+                "SELECT column_name FROM information_schema.columns "
+                f"WHERE table_schema={schema} AND table_name=%s",
+                (TABLE_NAME,),
+            )
+            columns = {row[0] for row in cursor.fetchall()}
+            if not columns:
+                return []
+            sql, parameters = _history_select(columns, "%s", task_dir, keyword)
+            cursor.execute(sql, parameters)
             return _row_dicts(cursor)
         finally:
             cursor.close()
@@ -685,27 +690,33 @@ def resolve_registry(
     cwd: str | None = None,
     config_path: str | None = None,
     db_path: str | None = None,
+    *,
+    read_only: bool = False,
 ) -> SQLiteRegistry | RemoteRegistry:
     """选择远程登记；无可用远程后端时返回项目 SQLite。"""
     if db_path:
         registry = SQLiteRegistry(db_path)
-        registry.ensure()
+        if not read_only:
+            registry.ensure()
         return registry
     sqlite_registry = SQLiteRegistry(default_db_path(cwd))
     config = config_path or default_config_path(cwd)
     if not os.path.isfile(config):
-        sqlite_registry.ensure()
+        if not read_only:
+            sqlite_registry.ensure()
         return sqlite_registry
     try:
         remote = RemoteRegistry(load_remote_config(config))
-        remote.ensure()
+        if not read_only:
+            remote.ensure()
         return remote
     except remote_fallback_errors() as exc:  # 远程不可用时必须保留项目级登记能力
         print(
             f"AI register remote backend unavailable; fallback to SQLite: {exc}",
             file=sys.stderr,
         )
-        sqlite_registry.ensure()
+        if not read_only:
+            sqlite_registry.ensure()
         return sqlite_registry
 
 
@@ -850,11 +861,14 @@ def _build_cli() -> argparse.ArgumentParser:
 def _run_with_fallback(
     args: argparse.Namespace,
     operation: Callable[[SQLiteRegistry | RemoteRegistry], Any],
+    *,
+    read_only: bool = False,
 ) -> tuple[Any, SQLiteRegistry | RemoteRegistry]:
     registry = resolve_registry(
         cwd=getattr(args, "cwd", None),
         config_path=getattr(args, "config", None),
         db_path=getattr(args, "db", None),
+        read_only=read_only,
     )
     try:
         return operation(registry), registry
@@ -868,7 +882,8 @@ def _run_with_fallback(
         fallback = SQLiteRegistry(
             getattr(args, "db", None) or default_db_path(getattr(args, "cwd", None))
         )
-        fallback.ensure()
+        if not read_only:
+            fallback.ensure()
         return operation(fallback), fallback
 
 
@@ -918,6 +933,7 @@ def main(argv: list[str] | None = None) -> int:
         rows, registry = _run_with_fallback(
             args,
             lambda store: store.query(task_dir=args.task_dir, keyword=args.keyword),
+            read_only=True,
         )
         print(f"backend={registry.name}", file=sys.stderr)
         print(render_table(rows))
