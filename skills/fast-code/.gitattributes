@@ -1,0 +1,2 @@
+# Unix 启动脚本在所有平台检出时保持 LF，避免回车进入解释器和命令参数。
+scripts/fast-code.sh text eol=lf

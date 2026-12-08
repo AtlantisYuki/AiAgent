@@ -1,8 +1,14 @@
 docs/
-__pycache__
+__pycache__/
+*.pyc
 /test_*
 docs/ai-register.json
+.env
+skills/grok-search/config.json
+skills/fast-code/bin/.cache/
+skills/fast-code/bin/fast-code-*
 .claude/
 .codex/
+.ruff_cache/
 test/
 ai_test/

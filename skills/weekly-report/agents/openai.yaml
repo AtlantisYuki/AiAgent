@@ -1,0 +1,4 @@
+interface:
+  display_name: "Weekly Report"
+  short_description: "从多个 AI Agent 会话生成周六至周五工作周报"
+  default_prompt: "Use $weekly-report to summarize this settlement week's AI Agent sessions into a Chinese weekly report."

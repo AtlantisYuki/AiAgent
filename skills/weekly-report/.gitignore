@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.weekly-report-progress-*.json
+.weekly-report-progress-*.json.tmp
