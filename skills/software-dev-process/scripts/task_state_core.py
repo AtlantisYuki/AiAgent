@@ -1176,6 +1176,9 @@ class TaskStateStore:
             if name == "summary" and status == "completed":
                 if not (self.task_dir / "summary.md").is_file():
                     raise TaskStateError("summary artifact 完成前必须存在 summary.md")
+            if name == "knowledge" and status == "synced":
+                if not (self.task_dir / "knowledge.md").is_file():
+                    raise TaskStateError("knowledge artifact 标记 synced 前必须存在 knowledge.md")
             artifact = state["close"]["artifacts"][name]
             artifact["status"] = status
             artifact["evidence"] = list(dict.fromkeys(values))

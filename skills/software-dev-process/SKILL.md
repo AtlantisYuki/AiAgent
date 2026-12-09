@@ -76,7 +76,7 @@ Debug/脚本主文档：草稿 → 评审中 → 已定稿   # draft → reviewi
 - Debug 与 Script 是独立工作流：分别只维护 `Debug排查记录.md` 或 `脚本任务.md`，不补建标准设计、施工或测试文档；通用 `status.md`、`summary.md` 与 `onlyAI/` 仍按门禁维护。
 - 每个阶段开始、结束、阻塞、回退、关键决策、施工任务完成和测试执行后，立即通过状态脚本同步机器状态与 `status.md`；有可信 sessionId 时同频更新 AI 登记。
 - Test 通过后由状态脚本投影为“待关闭 / 95%”；Debug、Script 完成约定目标后投影为“已完成 / 90%”，随后进入 `sdlc-close`，不得用 `update` 伪造“待关闭”。Debug、Script 没有 Solo，Solo 只用于标准流程，并在测试完成后自动执行 `sdlc-close`。只有 Close 通过正常门禁，或在测试完全未执行时完成风险提醒与用户二次确认，且 summary、AI 登记和知识沉淀结果均已留痕，才能写入 `done / 已关闭 / 100%`。
-- 若环境提供持久记忆能力，可在最终验证后回写；能力不可用时以 `summary.md` 记录可复用结论，不得因缺少特定记忆工具阻断交付。
+- 若环境提供持久记忆能力，可在最终验证后回写；能力不可用时以 `knowledge.md` 与 `summary.md` 记录可复用结论，不得因缺少特定记忆工具阻断交付。
 
 ## 目录约定
 
@@ -89,7 +89,8 @@ docs/[需求目录]/
 ├── Debug排查记录.md              # Debug 独立流程唯一人类主文档
 ├── 脚本任务.md                    # Script 独立流程唯一人类主文档
 ├── status.md
-├── summary.md                    # close 阶段必须完成的本地知识沉淀
+├── summary.md                    # close 阶段交付结项摘要（留本地追溯）
+├── knowledge.md                  # close 阶段高密度知识沉淀（默认同步外部知识库，上传文件名带需求名称）
 ├── glossary.md                   # grill 产生领域术语时生成
 ├── adr/                          # 重大决策记录
 ├── sql/
@@ -111,6 +112,7 @@ docs/[需求目录]/
 - `assets/测试文档模板.md`
 - `assets/Debug排查记录模板.md`
 - `assets/脚本任务模板.md`
+- `assets/知识沉淀模板.md`
 - `assets/ai-register.config.example.json`
 - `assets/task-state.schema.json`
 - `scripts/task_state_core.py`

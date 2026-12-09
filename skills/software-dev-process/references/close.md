@@ -40,8 +40,12 @@
    - Standard：收口设计状态，以及施工文档中的任务、执行、文件/SQL 改动、偏差和遗留项；已测试时同步测试文档结论。
    - Debug：收口根因、决定、修复、文件改动、验证和遗留风险。
    - Script：收口计划、授权、脚本、执行、影响量、验证和遗留风险。
-3. 生成或更新 `summary.md`，至少包含目标范围、最终方案、关键决定、交付物、已完成任务、测试事实、验证证据、遗留风险和后续建议；跳过测试时必须包含二次确认记录。
-4. 处理知识沉淀：`summary.md` 是必需的本地事实源；外部知识库可用时在 Close 阶段默认同步，无需单独授权，并在 `status.md` 记录目标、标识、时间和结果。能力不可用时记录“仅本地沉淀”，不伪造成功，也不阻断关闭。
+3. 生成或更新 `summary.md`（本地交付结项摘要），至少包含目标范围、最终方案、关键决定、交付物、已完成任务、测试事实、验证证据、遗留风险和后续建议；跳过测试时必须包含二次确认记录。
+4. 生成本地 `knowledge.md` 并执行知识沉淀：
+   - 遵循 `assets/知识沉淀模板.md`，将核心设计、最终生效业务口径、公共接口/数据契约、关键架构决策（ADR）、相对历史口径的变更覆盖关系、核心代码落点与长期适用边界浓缩为独立高密度文档 `knowledge.md`；**严禁写入**施工任务看板、执行时间线、Git commit/stash、测试用例条数、夹具调试、环境版本号、会话 ID 或关闭确认记录。
+   - 外部知识库可用时，在 Close 阶段**默认仅同步 `knowledge.md`**（如需对外复用独立规范/接口说明可按需另传，默认不再上传阶段过程文档或 `summary.md`），无需单独授权。
+   - **上传文件名必须明确包含需求名称与日期**：使用 `[需求目录名]-knowledge.md`（例如 `20261106-hr-对外接口工号-knowledge.md`）；若任务目录名不含日期前缀，则补齐为 `YYYYMMDD-[系统]-[需求名称]-knowledge.md`，禁止裸传 `knowledge.md`。
+   - 同步后在 `status.md` 记录目标知识库、上传文件名、文档 ID、时间和结果；能力不可用时保留本地 `knowledge.md` 并记录“仅本地沉淀”，不伪造成功，也不阻断关闭。
 5. 有可信 sessionId 时，按 `registration.md` 先 upsert 身份，再同步最终进度：
 
 ```bash
@@ -64,12 +68,12 @@ python <skill>/scripts/task_state_core.py close-artifact --task-dir "docs/[需�
 python <skill>/scripts/task_state_core.py close-artifact --task-dir "docs/[需求目录]/" \
   --name registration --status skipped --evidence "[无可信 sessionId，已跳过]"
 python <skill>/scripts/task_state_core.py close-artifact --task-dir "docs/[需求目录]/" \
-  --name knowledge --status local_only --evidence "[结论已沉淀到 summary.md]"
+  --name knowledge --status local_only --evidence "[结论已沉淀到 knowledge.md；如需同步外部知识库则填目标库、上传文件名及文档 ID]"
 ```
 
 登记可按实际结果把 `skipped` 改为 `synced` 或 `failed`；知识沉淀可把 `local_only` 改为 `synced` 或 `failed`。
 
-8. 确认主文档、`summary.md`、三个收口结果及其证据一致后运行 `close-complete`，最后运行 `validate`。最终状态只能由状态脚本写入。
+8. 确认主文档、`summary.md`、`knowledge.md`、三个收口结果及其证据一致后运行 `close-complete`，最后运行 `validate`。最终状态只能由状态脚本写入。
 
 ## 后端、幂等与边界
 
@@ -81,5 +85,5 @@ python <skill>/scripts/task_state_core.py close-artifact --task-dir "docs/[需�
 
 - 当前 `workflow` 的前置状态和唯一主文档通过门禁，无未确认项和阻塞。
 - 测试已通过，或测试完全未执行且用户已经二次确认风险。
-- 主文档、`onlyAI/` 证据、实际改动和 `summary.md` 一致；summary、AI 登记、知识沉淀三个 artifact 均有明确终态和证据。
+- 主文档、`onlyAI/` 证据、实际改动、`summary.md` 和 `knowledge.md` 一致；summary、AI 登记、知识沉淀三个 artifact 均有明确终态和证据。
 - `close-complete` 与 `validate` 成功，机器状态和投影均为 `done / 已关闭 / 100%`。
