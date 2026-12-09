@@ -53,7 +53,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/init_project.ps1 -Pr
 | `grill-with-docs` | 第三方快照 | 持续追问压测设计方案并同步沉淀术语表与 ADR | [`mattpocock/skills`](https://github.com/mattpocock/skills)（`skills/engineering/grill-with-docs`） |
 | `grilling` | 第三方快照 | 针对计划、决策或想法逐分支深度追问，直至达成共识 | [`mattpocock/skills`](https://github.com/mattpocock/skills)（`skills/productivity/grilling`） |
 | `grok-search` | 第三方快照（含配置示例） | 通过兼容 OpenAI 的 Grok 接口执行实时联网检索并输出结构化 JSON | [`Frankieli123/grok-skill`](https://github.com/Frankieli123/grok-skill) |
-| `powercontext-project-context` | 第三方快照（v1.4.0，含本地说明） | PowerContext 项目记忆检索、保存、盘点、交接与候选审查 | [`oceanbase/powercontext`](https://github.com/oceanbase/powercontext) |
 | `pua` | 第三方快照（MIT） | 任务卡壳或多次失败时强制切换思路、补齐排查与验证闭环 | [`tanweai/pua`](https://github.com/tanweai/pua) |
 | `weekly-report` | 本人自研 | 从本地多 Agent（Codex / Claude Code / Grok / Gemini）Session 汇总结算周中文周报与领导简述 | 本地自研 Skill |
 
